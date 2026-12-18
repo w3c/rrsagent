@@ -758,8 +758,10 @@ sub Channel_close_logs ($) {
 ######################################################################
 # Logging - methods on Net::IRC::Connection object
 
-sub log_event ($$$;$$) {
-  my($self, $event, $t, $msg, $fake_nick)=@_;
+sub log_event ($$$;$$$) {
+  # $no_activity: log the event without counting it as channel activity
+  # (i.e. don't reset the idle-departure timer)
+  my($self, $event, $t, $msg, $fake_nick, $no_activity)=@_;
   my $nick=$fake_nick ? $fake_nick : $event->nick;
 
   my $channel=Channel_by_name(($event->to)[0]);
@@ -768,7 +770,7 @@ sub log_event ($$$;$$) {
 
   Channel_open_logs($channel) unless $channel->{LogsOpen};
 
-  $channel->{MsgTime} = time;
+  $channel->{MsgTime} = time unless $no_activity;
 
   my @tm = gmtime($t);
   $tm[5]+= 1900; $tm[4]++;
@@ -1024,7 +1026,8 @@ sub on_part {
   my ($channel_name) = ($event->to)[0];
   my $nick=$event->nick;
 
-  log_event($self, $event, time, "$nick has left $channel_name");
+  # parts don't count as activity for the purposes of the idle timeout
+  log_event($self, $event, time, "$nick has left $channel_name", undef, 1);
 }
 
 
@@ -1168,7 +1171,9 @@ sub on_join {
 	  if $tm[2] == 23 || ($tm[2] == 22 && $tm[1] > 44);
   }
 
-  log_event($self, $event, $t, $m);
+  # other users' "has joined" messages don't count as activity for the
+  # purposes of the idle timeout
+  log_event($self, $event, $t, $m, undef, $user_nick ne $::Nick);
 
   if($user_nick eq $::Nick) {
     log_admin_event($self, $event, $t, $m);
